@@ -3,11 +3,10 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.Geometry;
-using Autodesk.AutoCAD.ApplicationServices;
 using ExcelInterop = Microsoft.Office.Interop.Excel;
-using System.Text.RegularExpressions;
 
 namespace ACLTools.Reports
 {
@@ -67,11 +66,11 @@ namespace ACLTools.Reports
                 throw new ArgumentNullException(nameof(workbook));
 
             if (string.IsNullOrWhiteSpace(dwgPath))
-                throw new ArgumentException("DWG path is empty.", nameof(dwgPath));
+                throw new ArgumentException(
+                    "DWG path is empty.", nameof(dwgPath));
 
-            ExcelInterop.Worksheet ws = GetOrCreateReportSheet(
-                workbook,
-                ReportSheetName);
+            ExcelInterop.Worksheet ws =
+                GetOrCreateReportSheet(workbook, ReportSheetName);
 
             PrepareReportSheet(ws, dwgPath);
 
@@ -95,28 +94,29 @@ namespace ACLTools.Reports
             int totalBore = 0;
             int totalToby = 0;
             int totalDap = 0;
-
             int rowOut = 5;
 
             foreach (GridInfo grid in grids)
             {
-                ws.Cells[rowOut, 1].Value2 = rowOut - 4;
+                SetCell(ws, rowOut, 1, rowOut - 4);
 
-                ws.Cells[rowOut, 2].Value2 =
+                SetCell(ws, rowOut, 2,
                     string.IsNullOrWhiteSpace(grid.GridNumber)
                         ? "(NO TEXT FOUND)"
-                        : grid.GridNumber;
+                        : grid.GridNumber);
 
-                ws.Cells[rowOut, 3].Value2 = grid.BorePit;
-                ws.Cells[rowOut, 4].Value2 = grid.TobyBox;
-                ws.Cells[rowOut, 5].Value2 = grid.Dap;
-                ws.Cells[rowOut, 6].Value2 = grid.PointCount;
+                SetCell(ws, rowOut, 3, grid.BorePit);
+                SetCell(ws, rowOut, 4, grid.TobyBox);
+                SetCell(ws, rowOut, 5, grid.Dap);
+                SetCell(ws, rowOut, 6, grid.PointCount);
 
-                ExcelInterop.Range handleCell = (ExcelInterop.Range)ws.Cells[rowOut, 7];
+                ExcelInterop.Range handleCell =
+                    GetCell(ws, rowOut, 7);
+
                 handleCell.NumberFormat = "@";
                 handleCell.Value2 = grid.Handle;
 
-                ws.Cells[rowOut, 8].Value2 = grid.Markerball;
+                SetCell(ws, rowOut, 8, grid.Markerball);
 
                 totalBore += grid.BorePit;
                 totalToby += grid.TobyBox;
@@ -126,15 +126,15 @@ namespace ACLTools.Reports
             }
 
             // Totals row
-            ws.Cells[rowOut, 2].Value2 = "TOTAL";
-            ws.Cells[rowOut, 3].Value2 = totalBore;
-            ws.Cells[rowOut, 4].Value2 = totalToby;
-            ws.Cells[rowOut, 5].Value2 = totalDap;
+            SetCell(ws, rowOut, 2, "TOTAL");
+            SetCell(ws, rowOut, 3, totalBore);
+            SetCell(ws, rowOut, 4, totalToby);
+            SetCell(ws, rowOut, 5, totalDap);
 
-            ws.Cells[rowOut, 6].Formula =
+            GetCell(ws, rowOut, 6).Formula =
                 $"=SUM(F5:F{rowOut - 1})";
 
-            ws.Cells[rowOut, 8].Formula =
+            GetCell(ws, rowOut, 8).Formula =
                 $"=SUM(H5:H{rowOut - 1})";
 
             UpdateExistingCounts(workbook, ws);
@@ -149,8 +149,7 @@ namespace ACLTools.Reports
                    db.TransactionManager.StartTransaction())
             {
                 var bt = (BlockTable)tr.GetObject(
-                    db.BlockTableId,
-                    OpenMode.ForRead);
+                    db.BlockTableId, OpenMode.ForRead);
 
                 var modelSpace = (BlockTableRecord)tr.GetObject(
                     bt[BlockTableRecord.ModelSpace],
@@ -158,24 +157,24 @@ namespace ACLTools.Reports
 
                 foreach (ObjectId id in modelSpace)
                 {
-                    if (tr.GetObject(id, OpenMode.ForRead) is not Entity ent)
+                    if (tr.GetObject(id, OpenMode.ForRead)
+                        is not Entity ent)
                         continue;
 
                     string layer = ent.Layer?.Trim() ?? "";
 
-                    if (!layer.Equals("Grid",
-                            StringComparison.OrdinalIgnoreCase) &&
-                        !layer.Equals("Defpoints",
-                            StringComparison.OrdinalIgnoreCase))
+                    if (!layer.Equals(
+                            "Grid", StringComparison.OrdinalIgnoreCase) &&
+                        !layer.Equals(
+                            "Defpoints", StringComparison.OrdinalIgnoreCase))
                         continue;
 
-                    if (!TryGetPolylineVertices(ent, tr, out GridVertexData data))
+                    if (!TryGetPolylineVertices(
+                            ent, tr, out GridVertexData data))
                         continue;
 
-                    if (data.Vertices.Count < 3)
-                        continue;
-
-                    if (!IsClosedPolyline(ent))
+                    if (data.Vertices.Count < 3 ||
+                        !IsClosedPolyline(ent))
                         continue;
 
                     var grid = new GridInfo
@@ -209,7 +208,6 @@ namespace ACLTools.Reports
             };
         }
 
-        
         private static bool TryGetPolylineVertices(
             Entity ent,
             Transaction tr,
@@ -225,7 +223,6 @@ namespace ACLTools.Reports
                         for (int i = 0; i < pl.NumberOfVertices; i++)
                         {
                             Point3d pt = pl.GetPoint3dAt(i);
-
                             data.Vertices.Add(
                                 new Point2d(pt.X, pt.Y));
                         }
@@ -236,8 +233,8 @@ namespace ACLTools.Reports
                         {
                             Vertex2d vertex =
                                 tr.GetObject(
-                                    vertexId,
-                                    OpenMode.ForRead) as Vertex2d;
+                                    vertexId, OpenMode.ForRead)
+                                as Vertex2d;
 
                             if (vertex == null)
                                 continue;
@@ -254,8 +251,8 @@ namespace ACLTools.Reports
                         {
                             PolylineVertex3d vertex =
                                 tr.GetObject(
-                                    vertexId,
-                                    OpenMode.ForRead) as PolylineVertex3d;
+                                    vertexId, OpenMode.ForRead)
+                                as PolylineVertex3d;
 
                             if (vertex == null)
                                 continue;
@@ -287,7 +284,6 @@ namespace ACLTools.Reports
             }
         }
 
-
         private static void ReadGridLabels(
             Database db,
             List<GridInfo> grids)
@@ -296,8 +292,7 @@ namespace ACLTools.Reports
                    db.TransactionManager.StartTransaction())
             {
                 var bt = (BlockTable)tr.GetObject(
-                    db.BlockTableId,
-                    OpenMode.ForRead);
+                    db.BlockTableId, OpenMode.ForRead);
 
                 var modelSpace = (BlockTableRecord)tr.GetObject(
                     bt[BlockTableRecord.ModelSpace],
@@ -305,7 +300,8 @@ namespace ACLTools.Reports
 
                 foreach (ObjectId id in modelSpace)
                 {
-                    if (tr.GetObject(id, OpenMode.ForRead) is not Entity ent)
+                    if (tr.GetObject(id, OpenMode.ForRead)
+                        is not Entity ent)
                         continue;
 
                     string text = "";
@@ -333,7 +329,6 @@ namespace ACLTools.Reports
                         continue;
                     }
 
-                    // Exactly two numeric digits.
                     if (text.Length != 2 ||
                         !text.All(char.IsDigit))
                         continue;
@@ -365,11 +360,9 @@ namespace ACLTools.Reports
 
             string text = value;
 
-            // Remove AutoCAD paragraph and formatting controls.
             text = Regex.Replace(text, @"\\[A-Za-z][^;]*;", "");
             text = Regex.Replace(text, @"\\[A-Za-z]", "");
 
-            // Remove formatting braces and line breaks.
             text = text
                 .Replace("{", "")
                 .Replace("}", "")
@@ -388,8 +381,7 @@ namespace ACLTools.Reports
                    db.TransactionManager.StartTransaction())
             {
                 var bt = (BlockTable)tr.GetObject(
-                    db.BlockTableId,
-                    OpenMode.ForRead);
+                    db.BlockTableId, OpenMode.ForRead);
 
                 var modelSpace = (BlockTableRecord)tr.GetObject(
                     bt[BlockTableRecord.ModelSpace],
@@ -451,8 +443,7 @@ namespace ACLTools.Reports
                 : block.BlockTableRecord;
 
             var definition = (BlockTableRecord)tr.GetObject(
-                definitionId,
-                OpenMode.ForRead);
+                definitionId, OpenMode.ForRead);
 
             return definition.Name?.Trim().ToUpperInvariant() ?? "";
         }
@@ -466,7 +457,8 @@ namespace ACLTools.Reports
                 .Replace(".", " ")
                 .Trim();
 
-            if (name.Contains("BORE PIT") || name.Contains("BOREPIT"))
+            if (name.Contains("BORE PIT") ||
+                name.Contains("BOREPIT"))
                 return "BORE PIT";
 
             if (name.Contains("TOBY BOX") ||
@@ -481,17 +473,16 @@ namespace ACLTools.Reports
             return "";
         }
 
-        private static void CalculateGridCounts(List<GridInfo> grids)
+        private static void CalculateGridCounts(
+            List<GridInfo> grids)
         {
             foreach (GridInfo grid in grids)
             {
                 grid.PointCount = CountPointClusters(
-                    grid.BlockPoints,
-                    ClusterDistance);
+                    grid.BlockPoints, ClusterDistance);
 
                 grid.Markerball = CountMarkerball(
-                    grid.BlockPoints,
-                    ClusterDistance);
+                    grid.BlockPoints, ClusterDistance);
             }
         }
 
@@ -502,7 +493,9 @@ namespace ACLTools.Reports
             if (points.Count == 0)
                 return 0;
 
-            double maxDistanceSquared = maxDistance * maxDistance;
+            double maxDistanceSquared =
+                maxDistance * maxDistance;
+
             bool[] visited = new bool[points.Count];
             int totalClusters = 0;
 
@@ -532,7 +525,8 @@ namespace ACLTools.Reports
                         double dx = current.X - candidate.X;
                         double dy = current.Y - candidate.Y;
 
-                        if ((dx * dx) + (dy * dy) <= maxDistanceSquared)
+                        if ((dx * dx) + (dy * dy)
+                            <= maxDistanceSquared)
                         {
                             visited[j] = true;
                             queue.Enqueue(j);
@@ -549,7 +543,8 @@ namespace ACLTools.Reports
             double maxDistance)
         {
             int count = 0;
-            double maxDistanceSquared = maxDistance * maxDistance;
+            double maxDistanceSquared =
+                maxDistance * maxDistance;
 
             foreach (BlockPoint dap in points)
             {
@@ -589,7 +584,6 @@ namespace ACLTools.Reports
             List<Point2d> vertices = grid.Vertices;
             int count = vertices.Count;
 
-            // Boundary points are treated as inside.
             for (int i = 0; i < count; i++)
             {
                 Point2d a = vertices[i];
@@ -601,7 +595,6 @@ namespace ACLTools.Reports
                     return true;
             }
 
-            // Ray-casting point-in-polygon test.
             bool inside = false;
             int j = count - 1;
 
@@ -626,7 +619,6 @@ namespace ACLTools.Reports
             return inside;
         }
 
-        
         private static bool PointOnSegment(
             double x,
             double y,
@@ -646,8 +638,8 @@ namespace ACLTools.Reports
                 double px = x - x1;
                 double py = y - y1;
 
-                return (px * px + py * py) <=
-                    tolerance * tolerance;
+                return (px * px + py * py)
+                    <= tolerance * tolerance;
             }
 
             double cross =
@@ -662,9 +654,35 @@ namespace ACLTools.Reports
                 (x - x1) * dx + (y - y1) * dy;
 
             return dot >= -tolerance * length &&
-                dot <= lengthSquared + tolerance * length;
+                   dot <= lengthSquared + tolerance * length;
         }
 
+        // Excel Interop helpers
+
+        private static ExcelInterop.Range GetCell(
+            ExcelInterop.Worksheet ws,
+            int row,
+            int column)
+        {
+            return (ExcelInterop.Range)ws.Cells[row, column];
+        }
+
+        private static void SetCell(
+            ExcelInterop.Worksheet ws,
+            int row,
+            int column,
+            object value)
+        {
+            GetCell(ws, row, column).Value2 = value;
+        }
+
+        private static object GetCellValue(
+            ExcelInterop.Worksheet ws,
+            int row,
+            int column)
+        {
+            return GetCell(ws, row, column).Value2;
+        }
 
         private static ExcelInterop.Worksheet GetOrCreateReportSheet(
             ExcelInterop.Workbook workbook,
@@ -691,14 +709,17 @@ namespace ACLTools.Reports
             ExcelInterop.Worksheet ws,
             string dwgPath)
         {
-            ws.Cells.Clear();
+            ((ExcelInterop.Range)ws.Cells).Clear();
 
             ExcelInterop.Range titleRange = ws.Range["A1:M1"];
             titleRange.Merge();
 
-            ws.Range["A1"].Value2 = "GRID-WISE QUANTITY REPORT";
+            ws.Range["A1"].Value2 =
+                "GRID-WISE QUANTITY REPORT";
+
             ws.Range["A2"].Value2 = "DWG File:";
             ws.Range["B2"].Value2 = dwgPath;
+
             ws.Range["A3"].Value2 = "Generated:";
             ws.Range["B3"].Value = DateTime.Now;
 
@@ -720,7 +741,7 @@ namespace ACLTools.Reports
             };
 
             for (int i = 0; i < headers.Length; i++)
-                ws.Cells[4, i + 1].Value2 = headers[i];
+                SetCell(ws, 4, i + 1, headers[i]);
         }
 
         private static void UpdateExistingCounts(
@@ -744,19 +765,22 @@ namespace ACLTools.Reports
                 throw new InvalidOperationException(
                     "MTEXT_OUTPUT worksheet was not found.");
 
-            int lastMTextRow = mtextSheet.Cells[
-                mtextSheet.Rows.Count, 1]
-                .End[ExcelInterop.XlDirection.xlUp].Row;
+            ExcelInterop.Range mtextLastCell =
+                (ExcelInterop.Range)mtextSheet.Cells[
+                    mtextSheet.Rows.Count, 1];
+
+            ExcelInterop.Range mtextLastUsed =
+                mtextLastCell.End[ExcelInterop.XlDirection.xlUp];
+
+            int lastMTextRow = mtextLastUsed.Row;
 
             var counts = new Dictionary<string, int[]>(
                 StringComparer.OrdinalIgnoreCase);
 
-            // Group existing quantities by print number.
             for (int i = 2; i <= lastMTextRow; i++)
             {
                 string type = Convert.ToString(
-                    ((ExcelInterop.Range)mtextSheet.Cells[i, 15]).Value2)
-                    ?? "";
+                    GetCellValue(mtextSheet, i, 15)) ?? "";
 
                 if (type.IndexOf(
                     "EX.",
@@ -764,7 +788,7 @@ namespace ACLTools.Reports
                     continue;
 
                 string printText = Convert.ToString(
-                    ((ExcelInterop.Range)mtextSheet.Cells[i, 1]).Value2)
+                    GetCellValue(mtextSheet, i, 1))
                     ?.Trim() ?? "";
 
                 string key = GetLastTwoDigitNumber(printText);
@@ -778,42 +802,51 @@ namespace ACLTools.Reports
                     counts.Add(key, values);
                 }
 
-                if (!IsCellEmpty(mtextSheet.Cells[i, 16]))
+                if (!IsCellEmpty(GetCell(mtextSheet, i, 16)))
                     values[0]++;
 
-                if (!IsCellEmpty(mtextSheet.Cells[i, 17]))
+                if (!IsCellEmpty(GetCell(mtextSheet, i, 17)))
                     values[1]++;
 
-                if (!IsCellEmpty(mtextSheet.Cells[i, 18]))
+                if (!IsCellEmpty(GetCell(mtextSheet, i, 18)))
                     values[2]++;
             }
 
-            int lastGridRow = gridSheet.Cells[
-                gridSheet.Rows.Count, 2]
-                .End[ExcelInterop.XlDirection.xlUp].Row;
+            ExcelInterop.Range gridLastCell =
+                (ExcelInterop.Range)gridSheet.Cells[
+                    gridSheet.Rows.Count, 2];
+
+            ExcelInterop.Range gridLastUsed =
+                gridLastCell.End[ExcelInterop.XlDirection.xlUp];
+
+            int lastGridRow = gridLastUsed.Row;
 
             for (int i = 5; i <= lastGridRow; i++)
             {
                 string gridNumber = Convert.ToString(
-                    ((ExcelInterop.Range)gridSheet.Cells[i, 2]).Value2)
+                    GetCellValue(gridSheet, i, 2))
                     ?.Trim() ?? "";
 
                 string key = GetLastTwoDigitNumber(gridNumber);
 
                 int[] values = new int[3];
 
-                if (key != "" && counts.TryGetValue(key, out int[] found))
+                if (key != "" &&
+                    counts.TryGetValue(key, out int[] found))
+                {
                     values = found;
+                }
 
-                gridSheet.Cells[i, 11].Value2 = values[0];
-                gridSheet.Cells[i, 12].Value2 = values[1];
-                gridSheet.Cells[i, 13].Value2 = values[2];
+                SetCell(gridSheet, i, 11, values[0]);
+                SetCell(gridSheet, i, 12, values[1]);
+                SetCell(gridSheet, i, 13, values[2]);
             }
         }
 
         private static string GetLastTwoDigitNumber(string value)
         {
-            if (string.IsNullOrWhiteSpace(value) || value.Length < 2)
+            if (string.IsNullOrWhiteSpace(value) ||
+                value.Length < 2)
                 return "";
 
             string lastTwo = value.Trim();
@@ -823,14 +856,16 @@ namespace ACLTools.Reports
 
             lastTwo = lastTwo.Substring(lastTwo.Length - 2);
 
-            return int.TryParse(lastTwo, out int number)
+            return int.TryParse(
+                lastTwo, out int number)
                 ? number.ToString(CultureInfo.InvariantCulture)
                 : "";
         }
 
         private static bool IsCellEmpty(object cell)
         {
-            object value = ((ExcelInterop.Range)cell).Value2;
+            object value =
+                ((ExcelInterop.Range)cell).Value2;
 
             return value == null ||
                    string.IsNullOrWhiteSpace(
@@ -842,27 +877,36 @@ namespace ACLTools.Reports
             int totalRow)
         {
             ExcelInterop.Range title = ws.Range["A1:M1"];
+
             title.Font.Bold = true;
             title.Font.Size = 16;
+
             title.HorizontalAlignment =
                 ExcelInterop.XlHAlign.xlHAlignCenter;
+
             title.VerticalAlignment =
                 ExcelInterop.XlVAlign.xlVAlignCenter;
 
-            ws.Rows[1].RowHeight = 28;
+            ((ExcelInterop.Range)ws.Rows[1]).RowHeight = 28;
 
             ExcelInterop.Range headers = ws.Range["A4:M4"];
+
             headers.Font.Bold = true;
+
             headers.Interior.Color =
                 System.Drawing.ColorTranslator.ToOle(
                     System.Drawing.Color.FromArgb(31, 78, 121));
+
             headers.Font.Color =
                 System.Drawing.ColorTranslator.ToOle(
                     System.Drawing.Color.White);
+
             headers.HorizontalAlignment =
                 ExcelInterop.XlHAlign.xlHAlignCenter;
+
             headers.VerticalAlignment =
                 ExcelInterop.XlVAlign.xlVAlignCenter;
+
             headers.WrapText = true;
 
             ExcelInterop.Range reportRange =
@@ -870,8 +914,10 @@ namespace ACLTools.Reports
 
             reportRange.Borders.LineStyle =
                 ExcelInterop.XlLineStyle.xlContinuous;
+
             reportRange.Borders.Weight =
                 ExcelInterop.XlBorderWeight.xlThin;
+
             reportRange.VerticalAlignment =
                 ExcelInterop.XlVAlign.xlVAlignCenter;
 
@@ -879,6 +925,7 @@ namespace ACLTools.Reports
                 ws.Range[$"A{totalRow}:M{totalRow}"];
 
             totals.Font.Bold = true;
+
             totals.Interior.Color =
                 System.Drawing.ColorTranslator.ToOle(
                     System.Drawing.Color.FromArgb(217, 225, 242));
@@ -892,19 +939,23 @@ namespace ACLTools.Reports
             ws.Range["B3"].NumberFormat =
                 "dd-mmm-yyyy hh:mm";
 
-            ws.Columns["A:M"].AutoFit();
+            ((ExcelInterop.Range)ws.Columns["A:M"]).AutoFit();
 
-            ExcelInterop.Range columnB = ws.Columns["B"];
-            double width = Convert.ToDouble(columnB.ColumnWidth);
+            ExcelInterop.Range columnB =
+                (ExcelInterop.Range)ws.Columns["B"];
+
+            double width =
+                Convert.ToDouble(columnB.ColumnWidth);
 
             columnB.ColumnWidth =
                 Math.Min(35, Math.Max(16, width));
 
-            ws.Columns["G"].Hidden = true;
+            ((ExcelInterop.Range)ws.Columns["G"]).Hidden = true;
 
             ws.Activate();
 
-            ExcelInterop.Window window = ws.Application.ActiveWindow;
+            ExcelInterop.Window window =
+                ws.Application.ActiveWindow;
 
             if (window != null)
             {

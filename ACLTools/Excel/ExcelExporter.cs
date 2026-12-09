@@ -1,340 +1,376 @@
-﻿
-    using ACLTools.AutoCAD;
-    using ACLTools.Helpers;
 
-    using System;
-    using System.IO;
-    using System.Runtime.InteropServices;
-    using System.Text.RegularExpressions;
+using ACLTools.AutoCAD;
+using ACLTools.Helpers;
 
-    using ExcelInterop = Microsoft.Office.Interop.Excel;
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+using System.Collections.Generic;
+using System.Reflection;
 
-    namespace ACLTools.Excel
+using ExcelInterop = Microsoft.Office.Interop.Excel;
+
+namespace ACLTools.Excel
+{
+    public static class ExcelExporter
     {
-        public static class ExcelExporter
+        // Creates MTEXT_OUTPUT and returns the OPEN workbook.
+        // The caller is responsible for closing the workbook and Excel application.
+        public static ExcelInterop.Workbook ExportMText(
+            List<MTextRecord> records,
+            string dwgPath)
         {
-            // Creates MTEXT_OUTPUT and returns the OPEN workbook.
-            // The caller is responsible for closing the workbook and ExcelInterop.
-            public static ExcelInterop.Workbook ExportMText(
-                System.Collections.Generic.List<MTextRecord> records,
-                string dwgPath)
+            if (records == null)
+                throw new ArgumentNullException(nameof(records));
+
+            if (string.IsNullOrWhiteSpace(dwgPath))
+                throw new ArgumentException(
+                    "DWG path is empty.", nameof(dwgPath));
+
+            string folder = Path.GetDirectoryName(
+                Assembly.GetExecutingAssembly().Location) ?? "";
+
+            string template = Path.Combine(
+                folder,
+                "DIA EXCEL SAMPLE.xlsx");
+
+            if (!File.Exists(template))
+                throw new FileNotFoundException(
+                    "DIA EXCEL SAMPLE.xlsx not found.",
+                    template);
+
+            // Save beside the selected DWG.
+            string output = Path.Combine(
+                Path.GetDirectoryName(dwgPath) ?? "",
+                Path.GetFileNameWithoutExtension(dwgPath) +
+                "_ACLTools.xlsx");
+
+            try
             {
-                string folder = AppContext.BaseDirectory;
+                File.Copy(template, output, true);
+            }
+            catch (IOException)
+            {
+                throw new IOException(
+                    "Cannot create the Excel output file.\n\n" +
+                    "Please close the existing ACLTools Excel report and try again.\n\n" +
+                    output);
+            }
 
-                string template = Path.Combine(
-                    folder ?? "",
-                    "DIA EXCEL SAMPLE.xlsx");
+            ExcelInterop.Application app = null;
+            ExcelInterop.Workbook wb = null;
+            ExcelInterop.Worksheet ws = null;
 
-                if (!File.Exists(template))
-                    throw new FileNotFoundException(
-                        "DIA EXCEL SAMPLE.xlsx not found.",
-                        template);
+            ExcelInterop.Range header = null;
+            ExcelInterop.Range all = null;
+            ExcelInterop.Range columns = null;
+            ExcelInterop.Range columnC = null;
+            ExcelInterop.Range dataRange = null;
+            ExcelInterop.Range numericRange = null;
 
-                // Save beside the selected DWG.
-                string output = Path.Combine(
-                    Path.GetDirectoryName(dwgPath) ?? "",
-                    Path.GetFileNameWithoutExtension(dwgPath) +
-                    "_ACLTools.xlsx");
+            try
+            {
+                app = new ExcelInterop.Application
+                {
+                    Visible = false,
+                    DisplayAlerts = false
+                };
 
+                wb = app.Workbooks.Open(output);
+
+                // Get or create MTEXT_OUTPUT.
                 try
                 {
-                    File.Copy(template, output, true);
+                    ws = (ExcelInterop.Worksheet)wb.Worksheets[
+                        "MTEXT_OUTPUT"];
                 }
-                catch (IOException)
+                catch (COMException)
                 {
-                    throw new IOException(
-                        "Cannot create the Excel output file.\n\n" +
-                        "Please close the existing ACLTools Excel report and try again.\n\n" +
-                        output);
+                    ws = (ExcelInterop.Worksheet)wb.Worksheets.Add();
+                    ws.Name = "MTEXT_OUTPUT";
                 }
 
-                ExcelInterop.Application app = null;
-                ExcelInterop.Workbook wb = null;
-                ExcelInterop.Worksheet ws = null;
-                ExcelInterop.Range header = null;
-                ExcelInterop.Range all = null;
+                // Clear existing worksheet data.
+                ws.Cells.Clear();
 
-                try
+                object[,] data = new object[
+                    records.Count + 1, 18];
+
+                string[] headers =
                 {
-                    app = new ExcelInterop.Application
-                    {
-                        Visible = false,
-                        DisplayAlerts = false
-                    };
+                    "Layout", "Layer", "MTEXT Content",
+                    "Length", "12W", "24W",
+                    "1.25\" Conduit", "2W", "1W",
+                    "12F", "48F", "96F", "144F",
+                    "288F", "TYPE", "EX. PIT",
+                    "EX. TOBY", "EX. DAP"
+                };
 
-                    wb = app.Workbooks.Open(output);
+                for (int c = 0; c < 18; c++)
+                    data[0, c] = headers[c];
 
-                    // Get or create MTEXT_OUTPUT.
-                    try
+                int row = 1;
+
+                foreach (var item in records)
+                {
+                    string txt = item.Text ?? "";
+
+                    if (!RegexExportCheck(txt))
+                        continue;
+
+                    data[row, 0] = item.Layout;
+                    data[row, 1] = item.Layer;
+                    data[row, 2] = txt;
+
+                    data[row, 3] =
+                        TextExtractor.GetBracketLength(txt);
+
+                    int count12 = TextExtractor.CountText(
+                        txt, @"(?<!\d)12\s*-\s*WAY\b");
+
+                    int count24 = TextExtractor.CountText(
+                        txt, @"(?<!\d)24\s*-\s*WAY\b");
+
+                    int count2 = TextExtractor.CountText(
+                        txt, @"(?<!\d)2\s*-\s*WAY\b");
+
+                    int count1 = TextExtractor.CountText(
+                        txt, @"(?<!\d)1\s*-\s*WAY\b");
+
+                    int count12F = TextExtractor.CountText(txt, "12F");
+                    int count48F = TextExtractor.CountText(txt, "48F");
+                    int count96F = TextExtractor.CountText(txt, "96F");
+                    int count144F = TextExtractor.CountText(txt, "144F");
+                    int count288F = TextExtractor.CountText(txt, "288F");
+
+                    data[row, 4] = count12 == 0 ? "" : count12;
+                    data[row, 5] = count24 == 0 ? "" : count24;
+
+                    int conduit = TextExtractor.GetCountBeforeSize(
+                        txt, "1.25");
+
+                    data[row, 6] = conduit == 0 ? "" : conduit;
+                    data[row, 7] = count2 == 0 ? "" : count2;
+                    data[row, 8] = count1 == 0 ? "" : count1;
+                    data[row, 9] = count12F == 0 ? "" : count12F;
+                    data[row, 10] = count48F == 0 ? "" : count48F;
+                    data[row, 11] = count96F == 0 ? "" : count96F;
+                    data[row, 12] = count144F == 0 ? "" : count144F;
+                    data[row, 13] = count288F == 0 ? "" : count288F;
+
+                    data[row, 14] = GetWorkType(txt);
+
+                    if (txt.Contains(
+                            "EX. 4'X4'",
+                            StringComparison.OrdinalIgnoreCase) ||
+                        txt.Contains(
+                            "EXISTING 4'X4'",
+                            StringComparison.OrdinalIgnoreCase))
                     {
-                        ws = (ExcelInterop.Worksheet)wb.Worksheets["MTEXT_OUTPUT"];
+                        data[row, 15] = "1";
                     }
-                    catch (COMException)
+
+                    if (txt.Contains(
+                            "EX. TOBY",
+                            StringComparison.OrdinalIgnoreCase) ||
+                        txt.Contains(
+                            "EXISTING TOBY",
+                            StringComparison.OrdinalIgnoreCase))
                     {
-                        ws = (ExcelInterop.Worksheet)wb.Worksheets.Add();
-                        ws.Name = "MTEXT_OUTPUT";
+                        data[row, 16] = "1";
                     }
 
-                    // Clear separately so clearing errors are not mistaken
-                    // for a missing worksheet.
-                    ws.Cells.Clear();
-
-                    object[,] data = new object[
-                        records.Count + 1, 18];
-
-                    string[] headers =
+                    if (Regex.IsMatch(
+                            txt,
+                            @"EX\. 4'X4'.*DAP|EXISTING 4'X4'.*DAP",
+                            RegexOptions.IgnoreCase) ||
+                        txt.Contains(
+                            "EX. DAP",
+                            StringComparison.OrdinalIgnoreCase) ||
+                        txt.Contains(
+                            "EXISTING DAP",
+                            StringComparison.OrdinalIgnoreCase))
                     {
-                        "Layout", "Layer", "MTEXT Content",
-                        "Length", "12W", "24W",
-                        "1.25\" Conduit", "2W", "1W",
-                        "12F", "48F", "96F", "144F",
-                        "288F", "TYPE", "EX. PIT",
-                        "EX. TOBY", "EX. DAP"
-                    };
+                        data[row, 17] = "1";
+                    }
 
+                    row++;
+                }
+
+                // Write only rows actually exported.
+                object[,] finalData = new object[row, 18];
+
+                for (int r = 0; r < row; r++)
+                {
                     for (int c = 0; c < 18; c++)
-                        data[0, c] = headers[c];
+                        finalData[r, c] = data[r, c];
+                }
 
-                    int row = 1;
+                dataRange = (ExcelInterop.Range)ws.Range[
+                    "A1:R" + row];
 
-                    foreach (var item in records)
-                    {
-                        string txt = item.Text ?? "";
+                dataRange.Value2 = finalData;
 
-                        if (!RegexExportCheck(txt))
-                            continue;
+                header = (ExcelInterop.Range)ws.Range["A1:R1"];
 
-                        data[row, 0] = item.Layout;
-                        data[row, 1] = item.Layer;
-                        data[row, 2] = txt;
+                header.Font.Bold = true;
+                header.Font.Color = 16777215;
+                header.Interior.Color = 7949855;
 
-                        data[row, 3] =
-                            TextExtractor.GetBracketLength(txt);
+                header.HorizontalAlignment =
+                    ExcelInterop.XlHAlign.xlHAlignCenter;
 
-                        int count12 = TextExtractor.CountText(
-                            txt, @"(?<!\d)12\s*-\s*WAY\b");
+                // Explicitly cast Columns to Range.
+                columns = (ExcelInterop.Range)ws.Columns["A:R"];
+                columns.AutoFit();
 
-                        int count24 = TextExtractor.CountText(
-                            txt, @"(?<!\d)24\s*-\s*WAY\b");
+                columnC = (ExcelInterop.Range)ws.Columns["C"];
+                columnC.ColumnWidth = 65;
 
-                        int count2 = TextExtractor.CountText(
-                            txt, @"(?<!\d)2\s*-\s*WAY\b");
+                numericRange = (ExcelInterop.Range)ws.Range["D:R"];
 
-                        int count1 = TextExtractor.CountText(
-                            txt, @"(?<!\d)1\s*-\s*WAY\b");
+                numericRange.HorizontalAlignment =
+                    ExcelInterop.XlHAlign.xlHAlignCenter;
 
-                        int count12F = TextExtractor.CountText(txt, "12F");
-                        int count48F = TextExtractor.CountText(txt, "48F");
-                        int count96F = TextExtractor.CountText(txt, "96F");
-                        int count144F = TextExtractor.CountText(txt, "144F");
-                        int count288F = TextExtractor.CountText(txt, "288F");
+                all = (ExcelInterop.Range)ws.Range[
+                    "A1:R" + row];
 
-                        data[row, 4] = count12 == 0 ? "" : count12;
-                        data[row, 5] = count24 == 0 ? "" : count24;
+                all.Borders.LineStyle =
+                    ExcelInterop.XlLineStyle.xlContinuous;
 
-                        int conduit = TextExtractor.GetCountBeforeSize(
-                            txt, "1.25");
+                header.AutoFilter();
 
-                        data[row, 6] = conduit == 0 ? "" : conduit;
-                        data[row, 7] = count2 == 0 ? "" : count2;
-                        data[row, 8] = count1 == 0 ? "" : count1;
-                        data[row, 9] = count12F == 0 ? "" : count12F;
-                        data[row, 10] = count48F == 0 ? "" : count48F;
-                        data[row, 11] = count96F == 0 ? "" : count96F;
-                        data[row, 12] = count144F == 0 ? "" : count144F;
-                        data[row, 13] = count288F == 0 ? "" : count288F;
+                wb.Save();
 
-                        data[row, 14] = GetWorkType(txt);
+                // Release temporary Range objects.
+                ReleaseComObject(numericRange);
+                numericRange = null;
 
-                        if (txt.Contains(
-                                "EX. 4'X4'",
-                                StringComparison.OrdinalIgnoreCase) ||
-                            txt.Contains(
-                                "EXISTING 4'X4'",
-                                StringComparison.OrdinalIgnoreCase))
-                        {
-                            data[row, 15] = "1";
-                        }
+                ReleaseComObject(columnC);
+                columnC = null;
 
-                        if (txt.Contains(
-                                "EX. TOBY",
-                                StringComparison.OrdinalIgnoreCase) ||
-                            txt.Contains(
-                                "EXISTING TOBY",
-                                StringComparison.OrdinalIgnoreCase))
-                        {
-                            data[row, 16] = "1";
-                        }
+                ReleaseComObject(columns);
+                columns = null;
 
-                        if (Regex.IsMatch(
-                                txt,
-                                @"EX\. 4'X4'.*DAP|EXISTING 4'X4'.*DAP",
-                                RegexOptions.IgnoreCase) ||
-                            txt.Contains(
-                                "EX. DAP",
-                                StringComparison.OrdinalIgnoreCase) ||
-                            txt.Contains(
-                                "EXISTING DAP",
-                                StringComparison.OrdinalIgnoreCase))
-                        {
-                            data[row, 17] = "1";
-                        }
+                ReleaseComObject(dataRange);
+                dataRange = null;
 
-                        row++;
-                    }
+                ReleaseComObject(all);
+                all = null;
 
-                    // Write only the rows actually exported.
-                    object[,] finalData = new object[row, 18];
+                ReleaseComObject(header);
+                header = null;
 
-                    for (int r = 0; r < row; r++)
-                    {
-                        for (int c = 0; c < 18; c++)
-                            finalData[r, c] = data[r, c];
-                    }
+                // Release worksheet reference only.
+                ReleaseComObject(ws);
+                ws = null;
 
-                    ws.Range["A1:R" + row].Value2 = finalData;
+                // Workbook remains open and is returned to caller.
+                return wb;
+            }
+            catch
+            {
+                ReleaseComObject(numericRange);
+                ReleaseComObject(columnC);
+                ReleaseComObject(columns);
+                ReleaseComObject(dataRange);
+                ReleaseComObject(all);
+                ReleaseComObject(header);
+                ReleaseComObject(ws);
 
-                    header = ws.Range["A1:R1"];
+                if (wb != null)
+                {
+                    try { wb.Close(false); }
+                    catch { }
 
-                    header.Font.Bold = true;
-                    header.Font.Color = 16777215;
-                    header.Interior.Color = 7949855;
+                    ReleaseComObject(wb);
+                    wb = null;
+                }
 
-                    header.HorizontalAlignment =
-                        ExcelInterop.XlHAlign.xlHAlignCenter;
+                if (app != null)
+                {
+                    try { app.Quit(); }
+                    catch { }
 
-                    ws.Columns["A:R"].AutoFit();
-                    ws.Columns["C"].ColumnWidth = 65;
+                    ReleaseComObject(app);
+                    app = null;
+                }
 
-                    ws.Range["D:R"].HorizontalAlignment =
-                        ExcelInterop.XlHAlign.xlHAlignCenter;
+                throw;
+            }
+        }
 
-                    all = ws.Range["A1:R" + row];
-
-                    all.Borders.LineStyle =
-                        ExcelInterop.XlLineStyle.xlContinuous;
-
-                    header.AutoFilter();
-                    // Release temporary Excel Range objects
-                    Marshal.ReleaseComObject(all);
-                    all = null;
-
-                    Marshal.ReleaseComObject(header);
-                    header = null;
-
-                    wb.Save();
-
-                    // Release only the worksheet reference.
-                    // Keep the workbook and Excel application open.
-                    Marshal.ReleaseComObject(ws);
-                    ws = null;
-
-                    return wb;
+        private static void ReleaseComObject(object obj)
+        {
+            if (obj != null && Marshal.IsComObject(obj))
+            {
+                try
+                {
+                    Marshal.ReleaseComObject(obj);
                 }
                 catch
                 {
-                    if (all != null)
-                    {
-                        try { Marshal.ReleaseComObject(all); }
-                        catch { }
-                        all = null;
-                    }
-
-                    if (header != null)
-                    {
-                        try { Marshal.ReleaseComObject(header); }
-                        catch { }
-                        header = null;
-                    }
-
-                    if (ws != null)
-                    {
-                        try { Marshal.ReleaseComObject(ws); }
-                        catch { }
-                        ws = null;
-                    }
-
-                    if (wb != null)
-                    {
-                        try { wb.Close(false); }
-                        catch { }
-
-                        try { Marshal.ReleaseComObject(wb); }
-                        catch { }
-
-                        wb = null;
-                    }
-
-                    if (app != null)
-                    {
-                        try { app.Quit(); }
-                        catch { }
-
-                        try { Marshal.ReleaseComObject(app); }
-                        catch { }
-
-                        app = null;
-                    }
-
-                    throw;
+                    // Ignore COM cleanup errors.
                 }
             }
+        }
 
-            private static bool RegexExportCheck(string txt)
-            {
-                return Regex.IsMatch(
-                        txt ?? "",
-                        @"\([^)]*'[^)]*\)") ||
+        private static bool RegexExportCheck(string txt)
+        {
+            return Regex.IsMatch(
+                    txt ?? "",
+                    @"\([^)]*'[^)]*\)") ||
+                (txt.Contains(
+                        "STA.",
+                        StringComparison.OrdinalIgnoreCase) &&
                     (txt.Contains(
-                            "STA.",
-                            StringComparison.OrdinalIgnoreCase) &&
-                        (txt.Contains(
-                            "EX.",
-                            StringComparison.OrdinalIgnoreCase) ||
-                        txt.Contains(
-                            "EXISTING",
-                            StringComparison.OrdinalIgnoreCase)));
-            }
+                        "EX.",
+                        StringComparison.OrdinalIgnoreCase) ||
+                     txt.Contains(
+                        "EXISTING",
+                        StringComparison.OrdinalIgnoreCase)));
+        }
 
-            private static string GetWorkType(string txt)
-            {
-                if (txt.Contains("ROUTE COVERED",
-                    StringComparison.OrdinalIgnoreCase))
-                    return "ROUTE COVERED";
+        private static string GetWorkType(string txt)
+        {
+            if (txt.Contains("ROUTE COVERED",
+                StringComparison.OrdinalIgnoreCase))
+                return "ROUTE COVERED";
 
-                if (txt.Contains("ROUTE PLACED",
-                    StringComparison.OrdinalIgnoreCase))
-                    return "ROUTE PLACED";
+            if (txt.Contains("ROUTE PLACED",
+                StringComparison.OrdinalIgnoreCase))
+                return "ROUTE PLACED";
 
-                if (txt.Contains("EX.",
-                    StringComparison.OrdinalIgnoreCase))
-                    return "EX.";
+            if (txt.Contains("EX.",
+                StringComparison.OrdinalIgnoreCase))
+                return "EX.";
 
-                if (txt.Contains("EXISTING",
-                    StringComparison.OrdinalIgnoreCase))
-                    return "EXISTING";
+            if (txt.Contains("EXISTING",
+                StringComparison.OrdinalIgnoreCase))
+                return "EXISTING";
 
-                if (txt.Contains("COVERED",
-                    StringComparison.OrdinalIgnoreCase))
-                    return "ROUTE COVERED";
+            if (txt.Contains("COVERED",
+                StringComparison.OrdinalIgnoreCase))
+                return "ROUTE COVERED";
 
-                if (txt.Contains("HAND",
-                    StringComparison.OrdinalIgnoreCase))
-                    return "HAND DIG";
+            if (txt.Contains("HAND",
+                StringComparison.OrdinalIgnoreCase))
+                return "HAND DIG";
 
-                if (txt.Contains("BORE",
-                    StringComparison.OrdinalIgnoreCase))
-                    return "BORE";
+            if (txt.Contains("BORE",
+                StringComparison.OrdinalIgnoreCase))
+                return "BORE";
 
-                if (txt.Contains("STINGRAY",
-                    StringComparison.OrdinalIgnoreCase))
-                    return "STINGRAY";
+            if (txt.Contains("STINGRAY",
+                StringComparison.OrdinalIgnoreCase))
+                return "STINGRAY";
 
-                if (txt.Contains("LOOSE",
-                    StringComparison.OrdinalIgnoreCase))
-                    return "LOOSE TUBE";
+            if (txt.Contains("LOOSE",
+                StringComparison.OrdinalIgnoreCase))
+                return "LOOSE TUBE";
 
-                return "";
-            }
+            return "";
         }
     }
+}

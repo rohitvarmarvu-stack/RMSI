@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "dgSpecHash": "WXMATNfvrbo=",
+  "success": true,
+  "projectFilePath": "C:\\RMSI\\ACLTools\\ACLTools.csproj",
+  "expectedPackageFiles": [
+    "C:\\Windows\\system32\\config\\systemprofile\\.nuget\\packages\\microsoft.office.interop.excel\\15.0.4795.1001\\microsoft.office.interop.excel.15.0.4795.1001.nupkg.sha512"
+  ],
+  "logs": []
+}

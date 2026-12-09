@@ -1,0 +1,14 @@
+C:\RMSI\ACLTools\obj\Release\net10.0-windows\ACLTools.csproj.AssemblyReference.cache
+C:\RMSI\ACLTools\obj\Release\net10.0-windows\ACLTools.GeneratedMSBuildEditorConfig.editorconfig
+C:\RMSI\ACLTools\obj\Release\net10.0-windows\ACLTools.AssemblyInfoInputs.cache
+C:\RMSI\ACLTools\obj\Release\net10.0-windows\ACLTools.AssemblyInfo.cs
+C:\RMSI\ACLTools\obj\Release\net10.0-windows\ACLTools.csproj.CoreCompileInputs.cache
+C:\RMSI\ACLTools\obj\Release\net10.0-windows\ACLTools.sourcelink.json
+C:\RMSI\ACLTools\bin\Release\net10.0-windows\DIA EXCEL SAMPLE.xlsx
+C:\RMSI\ACLTools\bin\Release\net10.0-windows\ACLTools.deps.json
+C:\RMSI\ACLTools\bin\Release\net10.0-windows\ACLTools.dll
+C:\RMSI\ACLTools\bin\Release\net10.0-windows\ACLTools.pdb
+C:\RMSI\ACLTools\obj\Release\net10.0-windows\ACLTools.dll
+C:\RMSI\ACLTools\obj\Release\net10.0-windows\refint\ACLTools.dll
+C:\RMSI\ACLTools\obj\Release\net10.0-windows\ACLTools.pdb
+C:\RMSI\ACLTools\obj\Release\net10.0-windows\ref\ACLTools.dll
